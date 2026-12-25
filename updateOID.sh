@@ -1,9 +1,9 @@
 #/bin/sh
-URL='https://www.cs.auckland.ac.nz/~pgut001/dumpasn1.cfg'
-if [ `which fetch` ]; then
-    `which fetch` -m --no-verify-peer $URL
-elif [ `which wget` ]; then
-    `which wget` -N --no-check-certificate $URL
+URL='https://raw.githubusercontent.com/cryptlib/dumpasn1/refs/heads/main/dumpasn1.cfg'
+if command -v fetch >/dev/null 2>&1; then
+    fetch -m --no-verify-peer $URL
+elif command -v wget >/dev/null 2>&1; then
+    wget -N --no-check-certificate $URL
 elif [ ! -r dumpasn1.cfg ]; then
     echo Please download $URL in this directory.
     exit 1
@@ -11,7 +11,7 @@ fi
 if [ $# -gt 0 ]; then
     echo "Include private OIDs from: $@"
 fi
-cat dumpasn1.cfg $@ | \
+cat dumpasn1.cfg "$@" | \
 tr -d '\r' | \
 awk -v apos="'" -v q='"' -v url="$URL" '
     function clean() {
@@ -25,8 +25,9 @@ awk -v apos="'" -v q='"' -v url="$URL" '
         clean();
         print "// Converted from: " url;
         print "// which is made by Peter Gutmann and whose license states:";
-        print "//   You can use this code in whatever way you want,";
-        print "//   as long as you don" apos "t try to claim you wrote it.";
+        print "//   treat it as either GPL, BSD, or CC BY";
+        print "//   licensed depending on which one you prefer.";
+        print "// Send requests here: https://github.com/cryptlib/dumpasn1/pulls";
         print "export const oids = {";
     }
     /^OID/         { oid = $2; }

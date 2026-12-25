@@ -5,7 +5,6 @@ import { ASN1, Stream } from './asn1.js';
 import { Defs } from './defs.js';
 import { Hex } from './hex.js';
 import { Base64 } from './base64.js';
-import { Int10 } from './int10.js';
 import { createPatch } from 'diff';
 
 const all = (process.argv[2] == 'all');
@@ -78,12 +77,15 @@ class Tests {
      */
     checkResult(result, expected, comment) {
         ++stats.run;
-        if (!result || result == expected) {
+        if ((typeof expected != 'string' && !result) || result == expected) {
             if (all) console.log('\x1B[1m\x1B[32mOK \x1B[39m\x1B[22m ' + comment);
         } else {
             ++stats.error;
             console.log('\x1B[1m\x1B[31mERR\x1B[39m\x1B[22m ' + comment);
-            if (result.length > 100) {
+            if (!result) result = '(empty)';
+            if (typeof expected != 'string') {
+                console.log('  ' + result);
+            } else if (result.length > 100) {
                 console.log('  \x1B[1m\x1B[34mDIF\x1B[39m\x1B[22m ' + diff(result, expected.toString()).replace(/\n/g, '\n      '));
             } else {
                 console.log('  \x1B[1m\x1B[34mEXP\x1B[39m\x1B[22m ' + expected.toString().replace(/\n/g, '\n      '));
@@ -180,9 +182,21 @@ tests.push(new Tests('ASN.1', function (t) {
     ['0D04C27B0302','8571.3.2', 'Relative OID from ISO/IEC 8825-1:2002 8.20.5'],
     // UTF-8
     ['0C0E4C61706FE280997320F09F9A972E', 'Lapo’s 🚗.', 'UTF-8 4-byte sequence'],
-    // T-REC-X.690-201508
+    // T-REC-X.690-202102
     ['0307040A3B5F291CD0', '(44 bit)\n00001010001110110101111100101001000111001101', 'Example 8.6.4.2: bit string (primitive encoding)'],
     ['23800303000A3B0305045F291CD00000', '(44 bit)\n00001010001110110101111100101001000111001101', 'Example 8.6.4.2: bit string (constructed encoding)'],
+    ['0603883703', '2.999.3', 'Example 8.19.5: object identifier'],
+    // X.690 section 8.2.1 “The contents octets shall consist of a single octet.”
+    ['010100', 'false', 'Boolean with correct length (false)'],
+    ['010101', 'true', 'Boolean with correct length (true)'],
+    ['0100', 'invalid length 0', 'Boolean with zero length'],
+    ['01020000', 'invalid length 2', 'Boolean with excessive length'],
+    // X.690 section 8.3.1 “The contents octets shall consist of one or more octets.”
+    ['020100', '0', 'Integer with correct length'],
+    ['0200', 'invalid length 0', 'Integer with zero length'],
+    // X.690 section 8.19.4 kinda imples that the minimum number of components is 2
+    ['0600', 'invalid length 0', 'Object identifier with zero length'],
+    ['060100', '0.0', 'Object identifier with minimal (?) length'],
     // avoid past bugs
     ['23800303000A3B230A0302005F030404291CD00000', '(44 bit)\n00001010001110110101111100101001000111001101', 'Bit string (recursive constructed)'],
     ['0348003045022100DE601E573DAFB59BC551D58E3E7B9EDA0612DD0112805A2217B734759B884417022067C3FDE60780D41C1D7A3B90291F3D39C4DC2F206DCCBA2F982C06B67C09B232', '(568 bit)\n0011000001000101000000100010000100000000110111100110000000011110010101110011110110101111101101011001101111000101010100011101010110001110001111100111101110011110110110100000011000010010110111010000000100010010100000000101101000100010000101111011011100110100011101011001101110001000010001000001011100000010001000000110011111000011111111011110011000000111100000001101010000011100000111010111101000111011100100000010100100011111001111010011100111000100110111000010111100100000011011011100110010111010001011111001100000101100000001101011011001111100000010011011001000110010', 'not constructed, but contains structures'],
@@ -193,6 +207,36 @@ tests.push(new Tests('ASN.1', function (t) {
     ['181331393835313130363231303632372E332B3134', '1985-11-06 21:06:27.3 UTC+14:00', 'UTC offset +13 and +14'], // GitHub issue #54
     ['032100171E83C1B251803F86DD01E9CFA886BE89A7316D8372649AC2231EC669F81A84', n => { if (n.sub != null) return 'Should not decode content: ' + n.sub[0].content(); }, 'Key that resembles an UTCTime'], // GitHub issue #79
     ['171E83C1B251803F86DD01E9CFA886BE89A7316D8372649AC2231EC669F81A84', /^Exception:\nError: Unrecognized time: /, 'Invalid UTCTime'], // GitHub issue #79
+    ['180E3230303031323135313233343536', '2000-12-15 12:34:56', 'Generalized time with seconds'], // GitHub issue #107
+    ['181232303030313231353132333435362E313233', '2000-12-15 12:34:56.123', 'Generalized time with milliseconds'], // GitHub issue #107
+    ['181832303030313231353132333435362E313233343536373839', '2000-12-15 12:34:56.123456789', 'Generalized time with nanoseconds'], // GitHub issue #107
+    ['0484FFFFFFFF222222', 'Exception:\nError: Element at offset 6 has a length of 4294967295, which is past the end of the stream', 'Excessive length'], // GitHub issue #108
+    ['3081EC3081E93081E63081E33081E03081DD3081DA3081D73081D43081D13081CE3081CB3081C83081C53081C23081BF3081BC3081B93081B63081B33081B03081AD3081AA3081A73081A43081A130819E30819B30819830819530819230818F30818C308189308186308183308180307E307C307A30783076307430723070306E306C306A30683066306430623060305E305C305A30583056305430523050304E304C304A30483046304430423040303E303C303A30383036303430323030302E302C302A30283026302430223020301E301C301A30183016301430123010300E300C300A30083006300430023000', '(1 elem)', '100 nested structures'],
+    ['3081EF3081EC3081E93081E63081E33081E03081DD3081DA3081D73081D43081D13081CE3081CB3081C83081C53081C23081BF3081BC3081B93081B63081B33081B03081AD3081AA3081A73081A43081A130819E30819B30819830819530819230818F30818C308189308186308183308180307E307C307A30783076307430723070306E306C306A30683066306430623060305E305C305A30583056305430523050304E304C304A30483046304430423040303E303C303A30383036303430323030302E302C302A30283026302430223020301E301C301A30183016301430123010300E300C300A30083006300430023000', 'Exception:\nError: ASN.1 structure nesting exceeds maximum depth of 100', '101 nested structures'],
+]));
+
+tests.push(new Tests('Length', function (t) {
+    const input = t[0],
+        expected = '' + t[1],
+        comment = t[2];
+    let result;
+    try {
+        result = '' + ASN1.decodeLength(new Stream(Hex.decode(input), 0));
+    } catch (e) {
+        result = 'Exception:\n' + e;
+    }
+    this.checkResult(result, expected, comment);
+}, [
+    ['00', 0, 'Short form length 0'],
+    ['01', 1, 'Short form length 1'],
+    ['7F', 127, 'Short form length 127'],
+    ['80', null, 'Undefined length'],
+    ['8103', 3, 'Long form length 3'],
+    ['82FFFF', 0xFFFF, 'Long form length 65535'],
+    ['83123456', 0x123456, 'Long form length 1193046'],
+    ['847FFFFFFF', 0x7FFFFFFF, 'Long form length 2^31-1'],
+    ['84FFFFFFFF', 0xFFFFFFFF, 'Long form length 2^32-1'],
+    ['87FFFFFFFFFFFFFF', 'Exception:\nError: Length over 48 bits not supported at position 0', 'Long form length > 2^48'],
 ]));
 
 tests.push(new Tests('Dump of examples', function () {
@@ -236,27 +280,6 @@ tests.push(new Tests('Base64', function (t) {
     'ABCDEFE=',
     'ABCDEFGH',
     'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789ABCDEFGHIJKLMNOPQR\nSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456w==',
-]));
-
-tests.push(new Tests('Int10', function (t) {
-    this.row = (0|this.row) + 1;
-    this.num = this.num || new Int10();
-    this.num.mulAdd(t[0], t[1]);
-    this.checkResult(this.num.toString(), t[2], 'Int10 row ' + this.row);
-}, [
-    [0, 1000000000, '1000000000'],
-    [256, 23, '256000000023'],
-    [256, 23, '65536000005911'],
-    [256, 23, '16777216001513239'],
-    [256, 23, '4294967296387389207'],
-    [256, 23, '1099511627875171637015'],
-    [256, 23, '281474976736043939075863'],
-    [253, 1, '71213169114219116586193340'],
-    [253, 1, '18016931785897436496306915021'],
-    [253, 1, '4558283741832051433565649500314'],
-    [253, 1, '1153245786683509012692109323579443'],
-    [253, 1, '291771184030927780211103658865599080'],
-    [1, 0, '291771184030927780211103658865599080'],
 ]));
 
 for (const t of tests)

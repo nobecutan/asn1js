@@ -13,13 +13,12 @@
 // ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF
 // OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
 
-import { Int10 } from './int10.js';
 import { oids } from './oids.js';
 
 const
     ellipsis = '\u2026',
-    reTimeS =     /^(\d\d)(0[1-9]|1[0-2])(0[1-9]|[12]\d|3[01])([01]\d|2[0-3])(?:([0-5]\d)(?:([0-5]\d)(?:[.,](\d{1,3}))?)?)?(Z|(-(?:0\d|1[0-2])|[+](?:0\d|1[0-4]))([0-5]\d)?)?$/,
-    reTimeL = /^(\d\d\d\d)(0[1-9]|1[0-2])(0[1-9]|[12]\d|3[01])([01]\d|2[0-3])(?:([0-5]\d)(?:([0-5]\d)(?:[.,](\d{1,3}))?)?)?(Z|(-(?:0\d|1[0-2])|[+](?:0\d|1[0-4]))([0-5]\d)?)?$/,
+    reTimeS =     /^(\d\d)(0[1-9]|1[0-2])(0[1-9]|[12]\d|3[01])([01]\d|2[0-3])(?:([0-5]\d)(?:([0-5]\d)(?:[.,](\d{1,}))?)?)?(Z|(-(?:0\d|1[0-2])|[+](?:0\d|1[0-4]))([0-5]\d)?)?$/,
+    reTimeL = /^(\d\d\d\d)(0[1-9]|1[0-2])(0[1-9]|[12]\d|3[01])([01]\d|2[0-3])(?:([0-5]\d)(?:([0-5]\d)(?:[.,](\d{1,}))?)?)?(Z|(-(?:0\d|1[0-2])|[+](?:0\d|1[0-4]))([0-5]\d)?)?$/,
     hexDigits = '0123456789ABCDEF',
     b64Std = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/',
     b64URL = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_',
@@ -42,12 +41,23 @@ const
         ['CDELNRSTZcdelnrstz', 'ČĎĚĽŇŘŠŤŽčďěľňřšťž'], // Caron
     ];
 
+/**
+ * Truncates a string to a specified length and adds an ellipsis if needed.
+ * @param {string} str - The input string to truncate
+ * @param {number} len - The maximum length of the string
+ * @returns {string} The truncated string
+ */
 function stringCut(str, len) {
     if (str.length > len)
         str = str.substring(0, len) + ellipsis;
     return str;
 }
 
+/**
+ * Checks if a string contains only printable characters (ASCII 32-126, plus tab, newline, carriage return)
+ * @param {string} s - The string to check
+ * @throws {Error} If an unprintable character is found
+ */
 function checkPrintable(s) {
     let i, v;
     for (i = 0; i < s.length; ++i) {
@@ -57,13 +67,16 @@ function checkPrintable(s) {
     }
 }
 
-/** Class to manage a stream of bytes, with a zero-copy approach.
- * It uses an existing array or binary string and advances a position index. */
+/**
+ * Class to manage a stream of bytes, with a zero-copy approach.
+ * It uses an existing array or binary string and advances a position index.
+ */
 export class Stream {
 
     /**
+     * Creates a new Stream object.
      * @param {Stream|array|string} enc data (will not be copied)
-     * @param {?number} pos starting position (mandatory when `end` is not a Stream)
+     * @param {?number} pos starting position (mandatory when `enc` is not a Stream)
      */
     constructor(enc, pos) {
         if (enc instanceof Stream) {
@@ -75,6 +88,7 @@ export class Stream {
         }
         if (typeof this.pos != 'number')
             throw new Error('"pos" must be a numeric value');
+        // Set up the raw byte access function based on the type of data
         if (typeof this.enc == 'string')
             this.getRaw = pos => this.enc.charCodeAt(pos);
         else if (typeof this.enc[0] == 'number')
@@ -82,8 +96,12 @@ export class Stream {
         else
             throw new Error('"enc" must be a numeric array or a string');
     }
-    /** Get the byte at current position (and increment it) or at a specified position (and avoid moving current position).
-     * @param {?number} pos read position if specified, else current position (and increment it) */
+
+    /**
+     * Get the byte at current position (and increment it) or at a specified position (and avoid moving current position).
+     * @param {?number} pos read position if specified, else current position (and increment it)
+     * @returns {number} The byte value at the specified position
+     */
     get(pos) {
         if (pos === undefined)
             pos = this.pos++;
@@ -91,15 +109,23 @@ export class Stream {
             throw new Error('Requesting byte offset ' + pos + ' on a stream of length ' + this.enc.length);
         return this.getRaw(pos);
     }
-    /** Convert a single byte to an hexadcimal string (of length 2).
-     * @param {number} b */
+
+    /**
+     * Convert a single byte to a hexadecimal string (of length 2).
+     * @param {number} b - The byte to convert
+     * @returns {string} Hexadecimal representation of the byte
+     */
     static hexByte(b) {
         return hexDigits.charAt((b >> 4) & 0xF) + hexDigits.charAt(b & 0xF);
     }
-    /** Hexadecimal dump of a specified region of the stream.
-     * @param {number} start starting position (included)
-     * @param {number} end ending position (excluded)
-     * @param {string} type 'raw', 'byte' or 'dump' (default) */
+
+    /**
+     * Hexadecimal dump of a specified region of the stream.
+     * @param {number} start - starting position (included)
+     * @param {number} end - ending position (excluded)
+     * @param {string} type - 'raw', 'byte' or 'dump' (default)
+     * @returns {string} Hexadecimal representation of the data
+     */
     hexDump(start, end, type = 'dump') {
         let s = '';
         for (let i = start; i < end; ++i) {
@@ -115,14 +141,18 @@ export class Stream {
         }
         return s;
     }
-    /** Base64url dump of a specified region of the stream (according to RFC 4648 section 5).
-     * @param {number} start starting position (included)
-     * @param {number} end ending position (excluded)
-     * @param {string} type 'url' (default, section 5 without padding) or 'std' (section 4 with padding) */
+
+    /**
+     * Base64url dump of a specified region of the stream (according to RFC 4648 section 5).
+     * @param {number} start - starting position (included)
+     * @param {number} end - ending position (excluded)
+     * @param {string} type - 'url' (default, section 5 without padding) or 'std' (section 4 with padding)
+     * @returns {string} Base64 encoded representation of the data
+     */
     b64Dump(start, end, type = 'url') {
-        const b64 = type === 'url' ? b64URL : b64Std;
-        let extra = (end - start) % 3,
-            s = '',
+        const b64 = type === 'url' ? b64URL : b64Std,
+            extra = (end - start) % 3;
+        let s = '',
             i, c;
         for (i = start; i + 2 < end; i += 3) {
             c = this.get(i) << 16 | this.get(i + 1) << 8 | this.get(i + 2);
@@ -141,6 +171,13 @@ export class Stream {
         }
         return s;
     }
+
+    /**
+     * Check if a region of the stream contains only ASCII characters (32-176)
+     * @param {number} start - starting position (included)
+     * @param {number} end - ending position (excluded)
+     * @returns {boolean} True if all characters are ASCII, false otherwise
+     */
     isASCII(start, end) {
         for (let i = start; i < end; ++i) {
             let c = this.get(i);
@@ -149,17 +186,33 @@ export class Stream {
         }
         return true;
     }
+
+    /**
+     * Parse a region of the stream as an ISO string
+     * @param {number} start - starting position (included)
+     * @param {number} end - ending position (excluded)
+     * @param {number} maxLength - maximum length of the output string
+     * @returns {Object} Object with size and str properties
+     */
     parseStringISO(start, end, maxLength) {
         let s = '';
         for (let i = start; i < end; ++i)
             s += String.fromCharCode(this.get(i));
         return { size: s.length, str: stringCut(s, maxLength) };
     }
+
+    /**
+     * Parse a region of the stream as a T.61 string
+     * @param {number} start - starting position (included)
+     * @param {number} end - ending position (excluded)
+     * @param {number} maxLength - maximum length of the output string
+     * @returns {Object} Object with size and str properties
+     */
     parseStringT61(start, end, maxLength) {
         // warning: this code is not very well tested so far
         function merge(c, d) {
-            let t = tableT61[c - 0xC0];
-            let i = t[0].indexOf(String.fromCharCode(d));
+            const t = tableT61[c - 0xC0];
+            const i = t[0].indexOf(String.fromCharCode(d));
             return (i < 0) ? '\0' : t[1].charAt(i);
         }
         let s = '', c;
@@ -176,12 +229,30 @@ export class Stream {
         }
         return { size: s.length, str: stringCut(s, maxLength) };
     }
+
+    /**
+     * Parse a region of the stream as a UTF-8 string
+     * @param {number} start - starting position (included)
+     * @param {number} end - ending position (excluded)
+     * @param {number} maxLength - maximum length of the output string
+     * @returns {Object} Object with size and str properties
+     */
     parseStringUTF(start, end, maxLength) {
+        /**
+         * Helper function to process UTF-8 continuation bytes
+         * @param {number} c - The continuation byte
+         * @returns {number} The extracted data bits
+         */
         function ex(c) { // must be 10xxxxxx
             if ((c < 0x80) || (c >= 0xC0))
                 throw new Error('Invalid UTF-8 continuation byte: ' + c);
             return (c & 0x3F);
         }
+        /**
+         * Helper function to convert a code point to a surrogate pair
+         * @param {number} cp - The code point to convert
+         * @returns {string} The surrogate pair as a string
+         */
         function surrogate(cp) {
             if (cp < 0x10000)
                 throw new Error('UTF-8 overlong encoding, codepoint encoded in 4 bytes: ' + cp);
@@ -191,7 +262,7 @@ export class Stream {
         }
         let s = '';
         for (let i = start; i < end; ) {
-            let c = this.get(i++);
+            const c = this.get(i++);
             if (c < 0x80) // 0xxxxxxx (7 bit)
                 s += String.fromCharCode(c);
             else if (c < 0xC0)
@@ -207,6 +278,14 @@ export class Stream {
         }
         return { size: s.length, str: stringCut(s, maxLength) };
     }
+
+    /**
+     * Parse a region of the stream as a BMP (Basic Multilingual Plane) string
+     * @param {number} start - starting position (included)
+     * @param {number} end - ending position (excluded)
+     * @param {number} maxLength - maximum length of the output string
+     * @returns {Object} Object with size and str properties
+     */
     parseStringBMP(start, end, maxLength) {
         let s = '', hi, lo;
         for (let i = start; i < end; ) {
@@ -216,6 +295,14 @@ export class Stream {
         }
         return { size: s.length, str: stringCut(s, maxLength) };
     }
+
+    /**
+     * Parse a region of the stream as a time string
+     * @param {number} start - starting position (included)
+     * @param {number} end - ending position (excluded)
+     * @param {boolean} shortYear - Whether to parse as short year (2-digit)
+     * @returns {string} Formatted time string
+     */
     parseTime(start, end, shortYear) {
         let s = this.parseStringISO(start, end).str,
             m = (shortYear ? reTimeS : reTimeL).exec(s);
@@ -243,41 +330,55 @@ export class Stream {
         }
         return s;
     }
+
+    /**
+     * Parse a region of the stream as an integer
+     * @param {number} start - starting position (included)
+     * @param {number} end - ending position (excluded)
+     * @returns {string} Formatted integer string
+     */
     parseInteger(start, end) {
         let v = this.get(start),
-            neg = (v > 127),
-            pad = neg ? 255 : 0,
-            len,
             s = '';
+        const neg = (v > 127),
+            pad = neg ? 255 : 0;
         // skip unuseful bits (not allowed in DER)
         while (v == pad && ++start < end)
             v = this.get(start);
-        len = end - start;
+        const len = end - start;
         if (len === 0)
             return neg ? '-1' : '0';
         // show bit length of huge integers
         if (len > 4) {
-            s = v;
-            len <<= 3;
-            while (((s ^ pad) & 0x80) == 0) {
-                s <<= 1;
-                --len;
+            let v2 = v,
+                lenBit = len << 3;
+            while (((v2 ^ pad) & 0x80) == 0) {
+                v2 <<= 1;
+                --lenBit;
             }
-            s = '(' + len + ' bit)\n';
+            s = '(' + lenBit + ' bit)\n';
         }
         // decode the integer
         if (neg) v = v - 256;
-        let n = new Int10(v);
+        let n = BigInt(v);
         for (let i = start + 1; i < end; ++i)
-            n.mulAdd(256, this.get(i));
-        return s + n.toString();
+            n = (n << 8n) | BigInt(this.get(i));
+        return s + n;
     }
+
+    /**
+     * Parse a region of the stream as a bit string.
+     * @param {number} start - starting position (included)
+     * @param {number} end - ending position (excluded)
+     * @param {number} maxLength - maximum length of the output string
+     * @returns {Object} Object with size and str properties
+     */
     parseBitString(start, end, maxLength) {
-        let unusedBits = this.get(start);
+        const unusedBits = this.get(start);
         if (unusedBits > 7)
             throw new Error('Invalid BitString with unusedBits=' + unusedBits);
-        let lenBit = ((end - start - 1) << 3) - unusedBits,
-            s = '';
+        const lenBit = ((end - start - 1) << 3) - unusedBits;
+        let s = '';
         for (let i = start + 1; i < end; ++i) {
             let b = this.get(i),
                 skip = (i == end - 1) ? unusedBits : 0;
@@ -288,56 +389,72 @@ export class Stream {
         }
         return { size: lenBit, str: s };
     }
+
+    /**
+     * Parse a region of the stream as an octet string.
+     * @param {number} start - starting position (included)
+     * @param {number} end - ending position (excluded)
+     * @param {number} maxLength - maximum length of the output string
+     * @returns {Object} Object with size and str properties
+     */
     parseOctetString(start, end, maxLength) {
-        let len = end - start,
-            s;
         try {
-            s = this.parseStringUTF(start, end, maxLength);
+            let s = this.parseStringUTF(start, end, maxLength);
             checkPrintable(s.str);
             return { size: end - start, str: s.str };
         } catch (ignore) {
-            // ignore
+            // If UTF-8 parsing fails, fall back to hexadecimal dump
         }
+        const len = end - start;
         maxLength /= 2; // we work in bytes
         if (len > maxLength)
             end = start + maxLength;
-        s = '';
+        let s = '';
         for (let i = start; i < end; ++i)
             s += Stream.hexByte(this.get(i));
         if (len > maxLength)
             s += ellipsis;
         return { size: len, str: s };
     }
+
+    /**
+     * Parse a region of the stream as an OID (Object Identifier).
+     * @param {number} start - starting position (included)
+     * @param {number} end - ending position (excluded)
+     * @param {number} maxLength - maximum length of the output string
+     * @param {boolean} isRelative - Whether the OID is relative
+     * @returns {string} Formatted OID string
+     */
     parseOID(start, end, maxLength, isRelative) {
         let s = '',
-            n = new Int10(),
+            n = 0n,
             bits = 0;
         for (let i = start; i < end; ++i) {
             let v = this.get(i);
-            n.mulAdd(128, v & 0x7F);
+            // Shift bits and add the lower 7 bits of the byte
+            n = (n << 7n) | BigInt(v & 0x7F);
             bits += 7;
+            // If the most significant bit is 0, this is the last byte of the OID component
             if (!(v & 0x80)) { // finished
+                // If this is the first component, handle it specially
                 if (s === '') {
-                    n = n.simplify();
                     if (isRelative) {
-                        s = (n instanceof Int10) ? n.toString() : '' + n;
-                    } else if (n instanceof Int10) {
-                        n.sub(80);
-                        s = '2.' + n.toString();
+                        s = n.toString();
                     } else {
-                        let m = n < 80 ? n < 40 ? 0 : 1 : 2;
-                        s = m + '.' + (n - m * 40);
+                        let m = n < 80 ? n < 40 ? 0n : 1n : 2n;
+                        s = m + '.' + (n - m * 40n);
                     }
                 } else
-                    s += '.' + n.toString();
+                    s += '.' + n;
                 if (s.length > maxLength)
                     return stringCut(s, maxLength);
-                n = new Int10();
+                n = 0n;
                 bits = 0;
             }
         }
         if (bits > 0)
             s += '.incomplete';
+        // If OIDs mapping is available and the OID is absolute, try to resolve it
         if (typeof oids === 'object' && !isRelative) {
             let oid = oids[s];
             if (oid) {
@@ -348,6 +465,14 @@ export class Stream {
         }
         return s;
     }
+
+    /**
+     * Parse a region of the stream as a relative OID (Object Identifier).
+     * @param {number} start - starting position (included)
+     * @param {number} end - ending position (excluded)
+     * @param {number} maxLength - maximum length of the output string
+     * @returns {string} Formatted relative OID string
+     */
     parseRelativeOID(start, end, maxLength) {
         return this.parseOID(start, end, maxLength, true);
     }
@@ -380,12 +505,12 @@ class ASN1Tag {
         this.tagConstructed = ((buf & 0x20) !== 0);
         this.tagNumber = buf & 0x1F;
         if (this.tagNumber == 0x1F) { // long tag
-            let n = new Int10();
+            let n = 0n;
             do {
                 buf = stream.get();
-                n.mulAdd(128, buf & 0x7F);
+                n = (n << 7n) | BigInt(buf & 0x7F);
             } while (buf & 0x80);
-            this.tagNumber = n.simplify();
+            this.tagNumber = n <= Number.MAX_SAFE_INTEGER ? Number(n) : n;
         }
     }
     isUniversal() {
@@ -396,7 +521,20 @@ class ASN1Tag {
     }
 }
 
+/**
+ * ASN1 class for parsing ASN.1 encoded data.
+ * Instances of this class represent an ASN.1 element and provides methods to parse and display its content.
+ */
 export class ASN1 {
+    /**
+     * Creates an ASN1 parser object.
+     * @param {Stream} stream - The stream containing the ASN.1 data.
+     * @param {number} header - The header length.
+     * @param {number} length - The length of the data.
+     * @param {ASN1Tag} tag - The ASN.1 tag.
+     * @param {number} tagLen - The length of the tag.
+     * @param {Array} sub - The sub-elements.
+     */
     constructor(stream, header, length, tag, tagLen, sub) {
         if (!(tag instanceof ASN1Tag)) throw new Error('Invalid tag value.');
         this.stream = stream;
@@ -406,6 +544,11 @@ export class ASN1 {
         this.tagLen = tagLen;
         this.sub = sub;
     }
+
+    /**
+     * Get the type name of the ASN.1 element.
+     * @returns {string} The type name.
+     */
     typeName() {
         switch (this.tag.tagClass) {
         case 0: // universal
@@ -445,13 +588,18 @@ export class ASN1 {
         case 3: return 'Private_' + this.tag.tagNumber.toString();
         }
     }
-    /** A string preview of the content (intended for humans). */
+
+    /**
+     * Get a string preview of the content (intended for humans).
+     * @param {number} maxLength - The maximum length of the content.
+     * @returns {string|null} The content preview or null if not supported.
+     */
     content(maxLength) {
         if (this.tag === undefined)
             return null;
         if (maxLength === undefined)
             maxLength = Infinity;
-        let content = this.posContent(),
+        const content = this.posContent(),
             len = Math.abs(this.length);
         if (!this.tag.isUniversal()) {
             if (this.sub !== null)
@@ -461,8 +609,10 @@ export class ASN1 {
         }
         switch (this.tag.tagNumber) {
         case 0x01: // BOOLEAN
+            if (len != 1) return 'invalid length ' + len;
             return (this.stream.get(content) === 0) ? 'false' : 'true';
         case 0x02: // INTEGER
+            if (len < 1) return 'invalid length ' + len;
             return this.stream.parseInteger(content, content + len);
         case 0x03: { // BIT_STRING
             let d = recurse(this, 'parseBitString', maxLength);
@@ -474,6 +624,7 @@ export class ASN1 {
         }
         //case 0x05: // NULL
         case 0x06: // OBJECT_IDENTIFIER
+            if (len < 1) return 'invalid length ' + len; // pgut001's dumpasn1.c enforces a minimum lenght of 3
             return this.stream.parseOID(content, content + len, maxLength);
         //case 0x07: // ObjectDescriptor
         //case 0x08: // EXTERNAL
@@ -510,9 +661,20 @@ export class ASN1 {
         }
         return null;
     }
+
+    /**
+     * Get a string representation of the ASN.1 element.
+     * @returns {string} The string representation.
+     */
     toString() {
         return this.typeName() + '@' + this.stream.pos + '[header:' + this.header + ',length:' + this.length + ',sub:' + ((this.sub === null) ? 'null' : this.sub.length) + ']';
     }
+
+    /**
+     * Get a pretty string representation of the ASN.1 element.
+     * @param {string} indent - The indentation string.
+     * @returns {string} The pretty string representation.
+     */
     toPrettyString(indent) {
         if (indent === undefined) indent = '';
         let s = indent;
@@ -543,92 +705,159 @@ export class ASN1 {
         }
         return s;
     }
+
+    /**
+     * Get the starting position of the element in the stream.
+     * @returns {number} The starting position.
+     */
     posStart() {
         return this.stream.pos;
     }
+
+    /**
+     * Get the position of the content in the stream.
+     * @returns {number} The content position.
+     */
     posContent() {
         return this.stream.pos + this.header;
     }
+
+    /**
+     * Get the ending position of the element in the stream.
+     * @returns {number} The ending position.
+     */
     posEnd() {
         return this.stream.pos + this.header + Math.abs(this.length);
     }
-    /** Position of the length. */
+
+    /**
+     * Get the position of the length in the stream.
+     * @returns {number} The length position.
+     */
     posLen() {
         return this.stream.pos + this.tagLen;
     }
-    /** Hexadecimal dump of the node.
-     * @param type 'raw', 'byte' or 'dump' */
+
+    /**
+     * Get a hexadecimal dump of the node.
+     * @param {string} [type='raw'] - The dump type: 'raw', 'byte', or 'dump'.
+     * @returns {string} The hexadecimal dump.
+     */
     toHexString(type = 'raw') {
         return this.stream.hexDump(this.posStart(), this.posEnd(), type);
     }
-    /** Base64url dump of the node (according to RFC 4648 section 5).
-     * @param {string} type 'url' (default, section 5 without padding) or 'std' (section 4 with padding)
-    */
+
+    /**
+     * Get a base64url dump of the node (according to RFC 4648 section 5).
+     * @param {string} [type='url'] - The dump type: 'url' (section 5 without padding) or 'std' (section 4 with padding).
+     * @returns {string} The base64 encoded representation.
+     */
     toB64String(type = 'url') {
         return this.stream.b64Dump(this.posStart(), this.posEnd(), type);
     }
+
+    /**
+     * Decode the length field of an ASN.1 element.
+     * @param {Stream} stream - The stream to read from.
+     * @returns {number|null} The decoded length, or null for indefinite length.
+     * @throws {Error} If the length is invalid or exceeds 48 bits.
+     */
     static decodeLength(stream) {
-        let buf = stream.get(),
+        const buf = stream.get(),
             len = buf & 0x7F;
         if (len == buf) // first bit was 0, short form
             return len;
         if (len === 0) // long form with length 0 is a special case
             return null; // undefined length
-        if (len > 6) // no reason to use Int10, as it would be a huge buffer anyways
+        if (len > 6) // no reason to use BigInt, as it would be a huge buffer anyways
             throw new Error('Length over 48 bits not supported at position ' + (stream.pos - 1));
-        buf = 0;
+        let value = 0;
         for (let i = 0; i < len; ++i)
-            buf = (buf * 256) + stream.get();
-        return buf;
+            value = (value * 256) + stream.get();
+        return value;
     }
-    static decode(stream, offset, type = ASN1) {
+
+    /**
+     * Decode an ASN.1 element from a stream.
+     * @param {Stream|array|string} stream - The input data.
+     * @param {number} [offset=0] - The offset to start decoding from.
+     * @param {Function} [type=ASN1] - The class to instantiate.
+     * @param {Object} [options={maxDepth:100}] - Optional settings for decoding.
+     * @param {number} [depth=0] - The annidiation depth.
+     * @returns {ASN1} The decoded ASN.1 element.
+     * @throws {Error} If the decoding fails.
+     */
+    static decode(stream, offset = 0, type = ASN1, options = {}, depth = 0) {
+        if (typeof options != 'object')
+            options = {};
+        if (typeof depth != 'number')
+            depth = 0;
         if (!(type == ASN1 || type.prototype instanceof ASN1))
-            throw new Error('Must pass a class that extends ASN1');
+            throw new Error('type must be a class that extends ASN1');
+        if (typeof(options.maxDepth) != 'number')
+            options.maxDepth = 100;
+        options.type = type;
         if (!(stream instanceof Stream))
             stream = new Stream(stream, offset || 0);
-        let streamStart = new Stream(stream),
-            tag = new ASN1Tag(stream),
-            tagLen = stream.pos - streamStart.pos,
-            len = ASN1.decodeLength(stream),
-            start = stream.pos,
-            header = start - streamStart.pos,
-            sub = null,
-            getSub = function () {
-                sub = [];
-                if (len !== null) {
-                    // definite length
-                    let end = start + len;
-                    if (end > stream.enc.length)
-                        throw new Error('Container at offset ' + start +  ' has a length of ' + len + ', which is past the end of the stream');
-                    while (stream.pos < end)
-                        sub[sub.length] = type.decode(stream);
-                    if (stream.pos != end)
-                        throw new Error('Content size is not correct for container at offset ' + start);
-                } else {
-                    // undefined length
-                    try {
-                        for (;;) {
-                            let s = type.decode(stream);
-                            if (s.tag.isEOC())
-                                break;
-                            sub[sub.length] = s;
-                        }
-                        len = start - stream.pos; // undefined lengths are represented as negative values
-                    } catch (e) {
-                        throw new Error('Exception while decoding undefined length content at offset ' + start + ': ' + e);
+        return ASN1.decodeInternal(stream, options, depth);
+    }
+
+    /**
+     * Internal recursive helper for decoding ASN.1 elements.
+     * Avoid checking inputs on each recursion.
+     * @param {Stream} stream - The stream to decode from.
+     * @param {Object} options - Decoding options (e.g. type, maxDepth).
+     * @param {number} depth - Current nesting depth.
+     * @returns {ASN1} The decoded ASN1 instance.
+     * @private
+     */
+    static decodeInternal(stream, options, depth) {
+        const type = options.type || ASN1;
+        if (depth > options.maxDepth)
+            throw new Error(`ASN.1 structure nesting exceeds maximum depth of ${options.maxDepth}`);
+        const streamStart = new Stream(stream); // snapshot
+        const tag = new ASN1Tag(stream);
+        const tagLen = stream.pos - streamStart.pos;
+        let len = ASN1.decodeLength(stream);
+        const start = stream.pos;
+        const end = (len !== null) ? (start + len) : null;
+        const header = start - streamStart.pos;
+        let sub = null;
+        let processSub = () => {
+            sub = [];
+            if (len !== null) {
+                // definite length
+                while (stream.pos < end)
+                    sub.push(type.decodeInternal(stream, options, depth + 1));
+                if (stream.pos != end)
+                    throw new Error('Content size is not correct for container at offset ' + start);
+            } else {
+                // undefined length
+                try {
+                    for (;;) {
+                        const s = type.decodeInternal(stream, options, depth + 1);
+                        if (s.tag.isEOC())
+                            break;
+                        sub.push(s);
                     }
+                    len = start - stream.pos; // undefined lengths are represented as negative values
+                } catch (e) {
+                    throw new Error('Exception while decoding undefined length content at offset ' + start + ': ' + e);
                 }
-            };
+            }
+        };
+        if (end !== null && end > stream.enc.length)
+            throw new Error('Element at offset ' + start + ' has a length of ' + len + ', which is past the end of the stream');
         if (tag.tagConstructed) {
-            // must have valid content
-            getSub();
+            // Constructed tags must have valid content
+            processSub();
         } else if (tag.isUniversal() && ((tag.tagNumber == 0x03) || (tag.tagNumber == 0x04))) {
             // sometimes BitString and OctetString are used to encapsulate ASN.1
+            // try to parse encapsulated content; but silently ignore if it fails
             try {
-                if (tag.tagNumber == 0x03)
-                    if (stream.get() != 0)
-                        throw new Error('BIT STRINGs with unused bits cannot encapsulate.');
-                getSub();
+                if (tag.tagNumber == 0x03 && stream.get() != 0)
+                    throw new Error('BIT STRINGs with unused bits cannot encapsulate.');
+                processSub();
                 for (let s of sub) {
                     if (s.tag.isEOC())
                         throw new Error('EOC is not supposed to be actual content.');
@@ -639,7 +868,6 @@ export class ASN1 {
                     }
                 }
             } catch (ignore) {
-                // but silently ignore when they don't
                 sub = null;
                 //DEBUG console.log('Could not decode structure at ' + start + ':', e);
             }
